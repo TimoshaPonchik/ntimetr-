@@ -1,0 +1,334 @@
+{% extends "base.html" %}
+
+{% block title %}Документы — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>База документов</h1>
+    <p class="hero__lead">
+        Загрузите файлы (PDF, DOCX, TXT) или целую папку. Они будут разбиты на
+        фрагменты, проиндексированы в ChromaDB и станут источником для генерации
+        тестов. При желании отметьте уровень сложности, чтобы потом фильтровать
+        вопросы по нему.
+    </p>
+</section>
+
+<section class="card">
+    <h2>Загрузить документы</h2>
+    <form id="upload-form" class="upload-form">
+        <div class="upload-form__row">
+            <label class="filepicker">
+                <input id="file-input" type="file" name="files"
+                       accept=".pdf,.docx,.txt" multiple>
+                <span class="filepicker__label">Один или несколько файлов</span>
+                <span id="file-list" class="filepicker__hint">Файлы не выбраны</span>
+            </label>
+            <label class="filepicker">
+                <input id="folder-input" type="file" name="files" webkitdirectory directory
+                       multiple>
+                <span class="filepicker__label">Целая папка (рекурсивно)</span>
+                <span id="folder-list" class="filepicker__hint">Папка не выбрана</span>
+            </label>
+        </div>
+
+        <label class="field">
+            <span class="field__label">Уровень сложности (необязательно)</span>
+            <select id="difficulty" name="difficulty">
+                <option value="">— Без уровня —</option>
+                {% for key in difficulty_choices %}
+                    <option value="{{ key }}">{{ difficulty_labels[key] }}</option>
+                {% endfor %}
+            </select>
+            <span class="field__hint">
+                Если в имени папки есть «новичков», «продвинутых» или «профи»,
+                уровень будет подставлен автоматически. Все файлы выбранного набора
+                получат одну и ту же метку.
+            </span>
+        </label>
+
+        <button class="btn btn--primary" type="submit">Загрузить и проиндексировать</button>
+    </form>
+
+    <div id="progress" class="progress hidden">
+        <div class="progress__bar">
+            <div id="progress-fill" class="progress__fill" style="width: 0%"></div>
+        </div>
+        <p id="progress-text" class="progress__text">Подготовка...</p>
+        <ul id="files-progress" class="files-progress"></ul>
+    </div>
+</section>
+
+<section class="card">
+    <h2>Эмбеддинги</h2>
+    <p class="muted" style="margin-top:0">
+        Векторы каждой модели хранятся в отдельной коллекции ChromaDB, поэтому
+        переключение между моделями мгновенное. Документы, проиндексированные
+        под одну модель, не «увидит» другая — для них корпус нужно загрузить
+        заново.
+    </p>
+
+    <ul class="profile-list">
+        {% for prof in embedding_profiles %}
+            <li class="profile-item {% if prof.active %}is-active{% endif %} {% if not prof.available %}is-unavailable{% endif %}">
+                <div class="profile-item__head">
+                    <strong>{{ prof.label }}</strong>
+                    <span class="tag">{{ prof.key }}</span>
+                    {% if prof.builtin %}
+                        <span class="tag tag--ghost">встроенный</span>
+                    {% endif %}
+                    {% if prof.active %}
+                        <span class="tag tag--success">активен</span>
+                    {% endif %}
+                    {% if not prof.available %}
+                        <span class="tag tag--error">нет файлов</span>
+                    {% endif %}
+                </div>
+                <div class="profile-item__meta">
+                    <span><span class="muted">Папка:</span> {{ prof.path }}</span>
+                    <span><span class="muted">Коллекция:</span> {{ prof.collection }}</span>
+                </div>
+                <div class="profile-item__actions">
+                    {% if not prof.active and prof.available %}
+                        <form action="{{ url_for('documents.embedding_switch') }}" method="post">
+                            <input type="hidden" name="profile" value="{{ prof.key }}">
+                            <button class="btn btn--primary btn--small" type="submit">
+                                Сделать активным
+                            </button>
+                        </form>
+                    {% endif %}
+                    {% if not prof.builtin %}
+                        <form action="{{ url_for('documents.embedding_remove') }}" method="post"
+                              onsubmit="return confirm('Удалить установленный профиль «{{ prof.key }}»? Файлы модели и его коллекция будут удалены.');">
+                            <input type="hidden" name="profile" value="{{ prof.key }}">
+                            <button class="btn btn--ghost btn--small" type="submit">Удалить</button>
+                        </form>
+                    {% endif %}
+                </div>
+            </li>
+        {% endfor %}
+    </ul>
+
+    <details class="profile-upload">
+        <summary>Установить новую модель из ZIP-архива</summary>
+        <form action="{{ url_for('documents.embedding_upload') }}" method="post"
+              enctype="multipart/form-data" class="profile-upload__form">
+            <label class="field">
+                <span class="field__label">ZIP-архив с ONNX-моделью</span>
+                <input type="file" name="model_zip" accept=".zip" required>
+                <span class="field__hint">
+                    Внутри: <code>model.onnx</code> (≥ 5 МБ) и <code>tokenizer.json</code>.
+                    Допускается вложенная папка <code>onnx/</code>. Опционально —
+                    <code>meta.json</code> с человекочитаемым названием:
+                    <code>{ "label": "Моя модель" }</code>.
+                </span>
+            </label>
+            <label class="field">
+                <span class="field__label">Имя профиля (необязательно)</span>
+                <input type="text" name="name" placeholder="напр. my-embedding-model">
+                <span class="field__hint">
+                    Латиница, цифры, дефис, подчёркивание. Если оставить пустым —
+                    возьмётся из имени архива.
+                </span>
+            </label>
+            <button class="btn btn--primary" type="submit">Установить</button>
+        </form>
+    </details>
+</section>
+
+<section class="card" id="llm-section">
+    <h2>LLM-модели</h2>
+    <p class="muted" style="margin-top:0">
+        Список моделей, доступных в Ollama. Активная по умолчанию задаётся в
+        <code>.env</code> (<code>OLLAMA_MODEL</code>); в форме создания теста
+        можно выбрать любую из этого списка для конкретной генерации.
+    </p>
+
+    {% if llm_models %}
+        <ul class="profile-list">
+            {% for m in llm_models %}
+                <li class="profile-item {% if m.name == active_llm %}is-active{% endif %}">
+                    <div class="profile-item__head">
+                        <strong>{{ m.name }}</strong>
+                        {% if m.parameter_size %}
+                            <span class="tag">{{ m.parameter_size }}</span>
+                        {% endif %}
+                        {% if m.quantization_level %}
+                            <span class="tag tag--ghost">{{ m.quantization_level }}</span>
+                        {% endif %}
+                        {% if m.name == active_llm %}
+                            <span class="tag tag--success">по умолчанию</span>
+                        {% endif %}
+                    </div>
+                    <div class="profile-item__meta">
+                        <span><span class="muted">Размер:</span> {{ m.size_human }}</span>
+                        {% if m.family %}
+                            <span><span class="muted">Семейство:</span> {{ m.family }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="profile-item__actions">
+                        <form action="{{ url_for('documents.llm_remove') }}" method="post"
+                              onsubmit="return confirm('Удалить модель «{{ m.name }}» из Ollama? GGUF-файл (если был загружен через UI) останется в models/llm/.');">
+                            <input type="hidden" name="name" value="{{ m.name }}">
+                            <button class="btn btn--ghost btn--small" type="submit">Удалить</button>
+                        </form>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="muted">
+            В Ollama пока нет ни одной модели либо сервер недоступен. Убедитесь,
+            что Ollama запущена (приложение в трее или <code>ollama serve</code>),
+            и попробуйте загрузить модель ниже.
+        </p>
+    {% endif %}
+
+    <details class="profile-upload">
+        <summary>Скачать модель из реестра Ollama</summary>
+        <form action="{{ url_for('documents.llm_pull') }}" method="post"
+              class="profile-upload__form">
+            <label class="field">
+                <span class="field__label">Имя модели в реестре</span>
+                <input type="text" name="name" placeholder="например, llama3.1:8b или saiga:latest" required>
+                <span class="field__hint">
+                    Точно как в команде <code>ollama pull</code>. Полный список:
+                    <a href="https://ollama.com/library" target="_blank" rel="noopener">ollama.com/library</a>.
+                    Скачивание идёт в фоне, прогресс — ниже.
+                </span>
+            </label>
+            <button class="btn btn--primary" type="submit">Скачать</button>
+        </form>
+    </details>
+
+    <details class="profile-upload">
+        <summary>Загрузить свою модель из GGUF-файла</summary>
+        <form action="{{ url_for('documents.llm_upload') }}" method="post"
+              enctype="multipart/form-data" class="profile-upload__form">
+            <label class="field">
+                <span class="field__label">GGUF-файл</span>
+                <input type="file" name="gguf" accept=".gguf" required>
+                <span class="field__hint">
+                    Файл будет сохранён в <code>models/llm/</code> и
+                    зарегистрирован в Ollama через её API. Ollama должна быть
+                    запущена на той же машине, где работает приложение.
+                </span>
+            </label>
+            <label class="field">
+                <span class="field__label">Имя для Ollama (необязательно)</span>
+                <input type="text" name="name" placeholder="например, my-saiga:latest">
+                <span class="field__hint">
+                    Используется в <code>ollama list</code>. По умолчанию берётся
+                    из имени файла.
+                </span>
+            </label>
+            <button class="btn btn--primary" type="submit">Зарегистрировать</button>
+        </form>
+    </details>
+
+    {% if llm_jobs %}
+        <h3 style="margin-top:1.5rem; font-size:1rem;">Активные / недавние задачи</h3>
+        <ul class="llm-jobs">
+            {% for j in llm_jobs %}
+                <li id="llm-job-{{ j.job_id }}" class="llm-job {% if j.error %}is-error{% elif j.done %}is-done{% endif %}"
+                    data-job-id="{{ j.job_id }}" data-done="{{ '1' if j.done else '0' }}">
+                    <div class="llm-job__head">
+                        <strong>
+                            {% if j.kind == 'pull' %}Скачивание{% else %}Регистрация GGUF{% endif %}:
+                            {{ j.target_name }}
+                        </strong>
+                        <span class="llm-job__status">{{ j.status }}</span>
+                    </div>
+                    <div class="llm-job__bar">
+                        <div class="llm-job__fill" style="width: {{ (j.ratio * 100) | round(0, 'floor') }}%"></div>
+                    </div>
+                    {% if j.error %}
+                        <p class="llm-job__error">{{ j.error }}</p>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+</section>
+
+<section class="card">
+    <h2>Сводка по корпусу</h2>
+    <ul class="stats">
+        <li><span>Документов в базе</span><strong>{{ documents|length }}</strong></li>
+        <li><span>Чанков в ChromaDB</span><strong>{{ total_chunks }}</strong></li>
+        <li>
+            <span>Суммарный объём</span>
+            <strong>
+                {% set total_tokens = documents | sum(attribute='tokens_estimate') %}
+                {{ '{:,}'.format(total_tokens).replace(',', ' ') }} токенов
+            </strong>
+        </li>
+        <li>
+            <span>Активная модель эмбеддингов</span>
+            <strong>{{ active_profile_label or active_profile }}</strong>
+        </li>
+    </ul>
+
+    <ul class="stats">
+        {% for key in difficulty_choices %}
+            <li>
+                <span>{{ difficulty_labels[key] }}</span>
+                <strong>{{ by_difficulty.get(key, 0) }}</strong>
+            </li>
+        {% endfor %}
+        <li>
+            <span>{{ difficulty_labels[''] }}</span>
+            <strong>{{ by_difficulty.get('', 0) }}</strong>
+        </li>
+    </ul>
+
+    {% if documents %}
+        <div class="table-scroll" role="region" aria-label="Список документов">
+        <table class="table table--documents">
+            <thead>
+                <tr>
+                    <th>Имя файла</th>
+                    <th>Уровень</th>
+                    <th>Формат</th>
+                    <th>Размер</th>
+                    <th>Чанков</th>
+                    <th>Загружен</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for doc in documents %}
+                    <tr>
+                        <td>{{ doc.filename }}</td>
+                        <td>
+                            {% if doc.difficulty %}
+                                <span class="diff-pill diff-pill--{{ doc.difficulty }}">
+                                    {{ difficulty_labels.get(doc.difficulty, doc.difficulty) }}
+                                </span>
+                            {% else %}
+                                <span class="diff-pill">—</span>
+                            {% endif %}
+                        </td>
+                        <td><span class="tag">{{ doc.extension|upper }}</span></td>
+                        <td>{{ '{:,}'.format(doc.size_bytes).replace(',', ' ') }} Б</td>
+                        <td>{{ doc.chunks_count }}</td>
+                        <td>{{ doc.created_at.strftime('%d.%m.%Y %H:%M') if doc.created_at }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+
+        <form action="{{ url_for('documents.reset') }}" method="post" class="reset-form"
+              onsubmit="return confirm('Очистить корпус и индекс ChromaDB?');">
+            <button class="btn btn--ghost" type="submit">Очистить корпус</button>
+            <a class="btn btn--primary" href="{{ url_for('tests.configure') }}">Перейти к созданию теста →</a>
+        </form>
+    {% else %}
+        <p class="muted">Корпус пуст. После загрузки документов можно будет создавать тесты.</p>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/upload.js') }}"></script>
+<script src="{{ url_for('static', filename='js/llm.js') }}"></script>
+{% endblock %}

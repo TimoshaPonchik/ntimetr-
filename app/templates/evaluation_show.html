@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Оценка RAG — запуск {{ job.job_id }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Оценка #{{ job.job_id }}</h1>
+    <p class="hero__lead">
+        Параметры: <strong>{{ job.config.n_qa_pairs }}</strong> QA-пар,
+        top-<strong>{{ job.config.top_k }}</strong>,
+        RAGAS на <strong>{{ job.config.ragas_subset }}</strong> примерах{% if 'extended_subset' in job.config %},
+        расширенный блок на <strong>{{ job.config.extended_subset }}</strong> пар{% endif %}.
+    </p>
+</section>
+
+<section class="card" id="eval-progress" data-job-id="{{ job.job_id }}"
+         data-done="{{ '1' if job.done else '0' }}">
+    <h2>Прогресс</h2>
+    <p class="eval-status">{{ job.status }}</p>
+    <div class="llm-job__bar"><div class="llm-job__fill" style="width: {{ (job.ratio * 100) | round(0, 'floor') }}%"></div></div>
+    {% if job.error %}
+        <p class="llm-job__error" style="margin-top:0.75rem">{{ job.error }}</p>
+    {% endif %}
+</section>
+
+<section class="card" id="eval-results" style="{{ 'display:none' if not job.report else '' }}">
+    {% if job.report %}
+        {% set ir = job.report.ir %}
+        {% set rag = job.report.ragas %}
+        <h2>IR-метрики (качество ретривера)</h2>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Метрика</th>
+                    <th>Значение</th>
+                    <th>Что значит</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>Recall@{{ ir.k }}</td><td><strong>{{ ir.recall_at_k }}</strong></td>
+                    <td>Доля релевантных чанков в топ-k.</td></tr>
+                <tr><td>Precision@{{ ir.k }}</td><td><strong>{{ ir.precision_at_k }}</strong></td>
+                    <td>Точность среди топ-k (доля релевантных).</td></tr>
+                <tr><td>Hit@{{ ir.k }}</td><td><strong>{{ ir.hit_at_k }}</strong></td>
+                    <td>Доля запросов, в которых хоть один из топ-k — релевантный.</td></tr>
+                <tr><td>MRR</td><td><strong>{{ ir.mrr }}</strong></td>
+                    <td>Среднее обратной позиции первого релевантного.</td></tr>
+                <tr><td>nDCG@{{ ir.k }}</td><td><strong>{{ ir.ndcg_at_k }}</strong></td>
+                    <td>Нормированный кумулятивный выигрыш (учитывает позицию).</td></tr>
+            </tbody>
+        </table>
+
+        <h2 style="margin-top:1.25rem">RAGAS-метрики (качество генерации, LLM-as-judge)</h2>
+        {% if rag.n_examples > 0 %}
+            <table class="table">
+                <thead><tr><th>Метрика</th><th>Значение</th><th>Что значит</th></tr></thead>
+                <tbody>
+                    <tr><td>Faithfulness</td><td><strong>{{ rag.faithfulness }}</strong></td>
+                        <td>Доля утверждений ответа, подкреплённых контекстом.</td></tr>
+                    <tr><td>Context Relevance</td><td><strong>{{ rag.context_relevance }}</strong></td>
+                        <td>Релевантность найденного контекста запросу (судья).</td></tr>
+                    <tr><td>Answer Relevance</td><td><strong>{{ rag.answer_relevance }}</strong></td>
+                        <td>Релевантность ответа вопросу (судья).</td></tr>
+                </tbody>
+            </table>
+            <p class="muted">Оценено на {{ rag.n_examples }} примерах.</p>
+        {% else %}
+            <p class="muted">RAGAS не считался (ragas_subset = 0).</p>
+        {% endif %}
+
+        {% if 'extended' in job.report %}
+        {% set ext = job.report.extended %}
+        <h2 style="margin-top:1.25rem">Дополнительные метрики (контур дипломной модели)</h2>
+        <p class="muted" style="margin-bottom:0.75rem">
+            LLM-судья в reference-light постановке; не заменяет полную разметку корпуса и классический IRT.
+        </p>
+        <table class="table">
+            <thead><tr><th>Показатель</th><th>Значение</th><th>Смысл</th></tr></thead>
+            <tbody>
+                <tr><td>Context Precision (LLM), среднее</td><td><strong>{{ ext.context_precision_llm_mean }}</strong></td>
+                    <td>Средняя доля топ-фрагментов retrieval, которые судья считает полезными для вопроса.</td></tr>
+                <tr><td>Context Recall (прокси, LLM)</td><td><strong>{{ ext.context_recall_llm_mean }}</strong></td>
+                    <td>Насколько смысл эталонного ответа следует из <em>найденного</em> контекста (не только из gold-чанка).</td></tr>
+                <tr><td>Answer entailment</td><td><strong>{{ ext.answer_entailment_mean }}</strong></td>
+                    <td>Степень, с которой эталонный ответ выводим строго из retrieval-контекста.</td></tr>
+                <tr><td>Утечки дистракторов</td><td><strong>{{ ext.distractor_leak_rate_mean }}</strong></td>
+                    <td>Средняя доля ошибочных вариантов MC, которые по контексту выглядят правдоподобно как верные.</td></tr>
+                <tr><td>Качество дистракторов</td><td><strong>{{ ext.distractor_quality_mean }}</strong></td>
+                    <td>Правдоподобие неверных вариантов без глупой очевидной ложности (при наличии MC).</td></tr>
+                <tr><td>Format compliance (JSON QA)</td><td><strong>{{ ext.format_compliance_rate }}</strong></td>
+                    <td>{{ ext.qa_json_parsed_ok }} / {{ ext.qa_chunks_tried }} успешных JSON из генератора вопросов.</td></tr>
+                <tr><td>MC завершённые (4 варианта)</td><td><strong>{{ ext.qa_mc_complete }}</strong></td>
+                    <td>Число сгенерированных полноценных вопросов с четырьмя вариантами.</td></tr>
+                <tr><td>Псевдо-IRT: b̂ (сложность)</td><td><strong>{{ ext.pseudo_irt_b_mean }}</strong></td>
+                    <td>Прогноз трудности по шкале судьи (не калиброванный IRT).</td></tr>
+                <tr><td>Псевдо-IRT: â (дискриминация)</td><td><strong>{{ ext.pseudo_irt_a_mean }}</strong></td>
+                    <td>Прогноз различающей способности вопроса (0–1).</td></tr>
+                <tr><td>Вызовы LLM (расширенный блок)</td><td><strong>{{ ext.llm_judge_calls }}</strong></td>
+                    <td>Чисто технический счётчик запросов к судье в этом блоке.</td></tr>
+                <tr><td>Латентность / пара (прокси)</td><td><strong>{{ ext.latency_mean_per_qa_sec }} с</strong></td>
+                    <td>Время всего запуска, делённое на число QA-пар (агрегат, не чистое ядро retriever).</td></tr>
+                <tr><td>Cost proxy</td><td><strong>{{ ext.cost_proxy_units }}</strong></td>
+                    <td>Условные единицы: вызовы судьи + небольшой штраф за длительность.</td></tr>
+            </tbody>
+        </table>
+        {% if ext.bloom_distribution %}
+            <h3 style="margin-top:1rem">Распределение Блума (доля вопросов по уровню)</h3>
+            <table class="table">
+                <thead><tr><th>Уровень</th><th>Доля</th></tr></thead>
+                <tbody>
+                    {% for lev, frac in ext.bloom_distribution.items() %}
+                    <tr><td>{{ lev }}</td><td><strong>{{ frac }}</strong></td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+        <p class="muted" style="margin-top:0.75rem"><em>{{ ext.methodological_note }}</em></p>
+        {% endif %}
+
+        {% if job.report.get('qa_stats') %}
+        <h3 style="margin-top:1rem">Статистика генерации QA</h3>
+        <ul class="muted">
+            <li>чанков пробовано: {{ job.report.qa_stats.chunks_tried | default('—') }}</li>
+            <li>JSON распознан: {{ job.report.qa_stats.json_parsed_ok | default('—') }}</li>
+            <li>MC полный: {{ job.report.qa_stats.mc_complete | default('—') }}</li>
+        </ul>
+        {% endif %}
+
+        <h2 style="margin-top:1.25rem">Детали по запросам</h2>
+        <details>
+            <summary>Раскрыть таблицу попаданий</summary>
+            <table class="table" style="margin-top:0.75rem">
+                <thead>
+                    <tr>
+                        <th>Вопрос</th>
+                        <th>Источник (ожидался)</th>
+                        <th>Hit?</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ex in job.report.examples %}
+                        <tr>
+                            <td>{{ ex.question | truncate(120) }}</td>
+                            <td>{{ ex.expected_source }}</td>
+                            <td>
+                                {% if ex.hit %}
+                                    <span class="tag tag--success">да</span>
+                                {% else %}
+                                    <span class="tag tag--ghost">нет</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </details>
+
+        {% if job.report.errors %}
+            <h3 style="margin-top:1.25rem">Предупреждения</h3>
+            <ul>
+                {% for e in job.report.errors %}<li>{{ e }}</li>{% endfor %}
+            </ul>
+        {% endif %}
+
+        <p class="muted" style="margin-top:1rem">
+            Длительность: {{ job.report.duration_seconds }} с.
+        </p>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/evaluation.js') }}"></script>
+{% endblock %}

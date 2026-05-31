@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}История тестов — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>История тестов</h1>
+    <p class="hero__lead">
+        Все ранее сгенерированные тесты и их результаты. Можно открыть
+        разбор любого из них или удалить ненужные.
+    </p>
+</section>
+
+{% if aggregate.total %}
+<section class="card">
+    <ul class="stats">
+        <li><span>Всего сессий</span><strong>{{ aggregate.total }}</strong></li>
+        <li><span>Завершено</span><strong>{{ aggregate.completed }}</strong></li>
+        <li><span>Средний балл</span><strong>{{ aggregate.avg_score }}%</strong></li>
+        <li><span>Вопросов суммарно</span><strong>{{ aggregate.questions_total }}</strong></li>
+        <li><span>Помечено как недостоверные</span><strong>{{ aggregate.flagged }}</strong></li>
+    </ul>
+</section>
+{% endif %}
+
+<section class="card">
+    {% if sessions %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Дата</th>
+                    <th>Тема</th>
+                    <th>Уровень</th>
+                    <th>Вопросов</th>
+                    <th>Результат</th>
+                    <th>Время</th>
+                    <th>LLM</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for s in sessions %}
+                {% set score = s.score_percent if s.score_percent is not none else 0 %}
+                <tr>
+                    <td>{{ s.created_at.strftime('%d.%m.%Y %H:%M') if s.created_at }}</td>
+                    <td>
+                        <a href="{{ url_for('results.show', session_id=s.id) }}">
+                            {{ s.topic_display | truncate(60) }}
+                        </a>
+                        {% if s.flagged_count %}
+                            <span class="badge badge--flag" title="{{ s.flagged_count }} помечено как недостоверное">!  {{ s.flagged_count }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if s.difficulty_filter %}
+                            <span class="diff-pill diff-pill--{{ s.difficulty_filter }}">
+                                {{ difficulty_labels.get(s.difficulty_filter, s.difficulty_filter) }}
+                            </span>
+                        {% else %}
+                            <span class="diff-pill">любая</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ s.questions | length }} / {{ s.requested_count }}</td>
+                    <td>
+                        {% if s.status == 'completed' %}
+                            <span class="score-mini">
+                                {{ score | round(1) }}%
+                                <span class="score-bar"><span style="width: {{ score | round(1) }}%"></span></span>
+                            </span>
+                        {% elif s.status == 'in_progress' %}
+                            <span class="muted">прохождение</span>
+                        {% elif s.status == 'approved' %}
+                            <span class="muted">утверждён</span>
+                        {% elif s.status in ('draft', 'generated') %}
+                            <span class="muted">черновик</span>
+                        {% else %}
+                            <span class="muted">{{ s.status }}</span>
+                        {% endif %}
+                        {% if s.source == 'imported' %}
+                            <span class="tag tag--ghost">из Excel</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if s.time_limit_seconds %}
+                            <span class="muted">лимит {{ (s.time_limit_seconds // 60) }} мин</span>
+                        {% else %}
+                            <span class="muted">без лимита</span>
+                        {% endif %}
+                    </td>
+                    <td><code style="font-size: 0.78rem;">{{ s.llm_model or '—' }}</code></td>
+                    <td>
+                        <div class="actions-row" style="gap: 0.4rem;">
+                            {# Действия зависят от статуса и источника #}
+                            {% if s.status in ('draft', 'generated') %}
+                                <a class="btn btn--primary btn--small" href="{{ url_for('review.show', session_id=s.id) }}">Проверка</a>
+                            {% elif s.status == 'approved' %}
+                                {% if s.source == 'generated' %}
+                                    <a class="btn btn--primary btn--small" href="{{ url_for('quiz.start', session_id=s.id) }}">Начать тест</a>
+                                    <a class="btn btn--ghost btn--small" href="{{ url_for('exchange.export_xlsx', session_id=s.id) }}">Excel</a>
+                                    <a class="btn btn--ghost btn--small" href="{{ url_for('review.show', session_id=s.id) }}">Открыть</a>
+                                {% else %}
+                                    <a class="btn btn--primary btn--small" href="{{ url_for('quiz.start', session_id=s.id) }}">Начать тест</a>
+                                    <a class="btn btn--ghost btn--small" href="{{ url_for('review.show', session_id=s.id) }}">Открыть</a>
+                                {% endif %}
+                            {% elif s.status == 'in_progress' %}
+                                <a class="btn btn--primary btn--small" href="{{ url_for('quiz.show', session_id=s.id, position=1) }}">Продолжить</a>
+                            {% elif s.status == 'completed' %}
+                                <a class="btn btn--ghost btn--small" href="{{ url_for('results.show', session_id=s.id) }}">Результаты</a>
+                            {% endif %}
+                            <form action="{{ url_for('history.delete', session_id=s.id) }}" method="post"
+                                  onsubmit="return confirm('Удалить эту сессию?');" style="display: inline;">
+                                <button type="submit" class="btn btn--ghost btn--small">Удалить</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <div class="history-empty">
+            <p>История пока пуста. Создайте первый тест, чтобы он появился здесь.</p>
+            <p style="margin-top: 0.75rem;">
+                <a class="btn btn--primary" href="{{ url_for('tests.configure') }}">Создать тест</a>
+            </p>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

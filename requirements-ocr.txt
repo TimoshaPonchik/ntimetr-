@@ -1,0 +1,14 @@
+# Опциональные зависимости для OCR-fallback.
+#
+# Кроме этих Python-пакетов нужны системные бинарники:
+#   - Tesseract OCR    (https://github.com/UB-Mannheim/tesseract/wiki)
+#   - Poppler          (https://github.com/oschwartz10612/poppler-windows/releases)
+#
+# После их установки укажите в .env:
+#   OCR_ENABLED=True
+#   OCR_TESSERACT_CMD=...полный путь к tesseract.exe...
+#   OCR_POPPLER_PATH=...путь к папке Library\bin Poppler-а...
+
+pytesseract>=0.3.10,<0.4
+pdf2image>=1.17,<2.0
+pillow>=10.0,<12.0

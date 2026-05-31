@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="layout">
+    <aside class="sidebar">
+        <a class="sidebar__brand" href="{{ url_for('documents.index') }}">
+            <span class="sidebar__brand-logo" aria-hidden="true">
+                {# Стиль НТИ: глубокий сине-бирюзовый фон, «шкала» роста, акцент #}
+                <svg class="nti-logo" viewBox="0 0 40 40" width="40" height="40" role="img" focusable="false">
+                    <defs>
+                        <linearGradient id="nti-logo-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#022b3a"/>
+                            <stop offset="50%" stop-color="#004066"/>
+                            <stop offset="100%" stop-color="#0096ad"/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="40" height="40" rx="10" fill="url(#nti-logo-bg)"/>
+                    <rect x="7" y="22" width="5" height="9" rx="1.25" fill="#00eace"/>
+                    <rect x="14" y="16" width="5" height="15" rx="1.25" fill="#7eeced"/>
+                    <rect x="21" y="10" width="5" height="21" rx="1.25" fill="#f8fafc"/>
+                    <polygon points="30,29 37,21.5 30,14" fill="#ff3838"/>
+                </svg>
+            </span>
+            <span class="sidebar__brand-text">{{ app_name }}</span>
+        </a>
+        <nav class="sidebar__nav">
+            {% set ep = request.endpoint or '' %}
+            <a class="sidebar__link {% if ep.startswith('documents.') %}is-active{% endif %}"
+               href="{{ url_for('documents.index') }}">
+                <span>Документы</span>
+            </a>
+            <a class="sidebar__link {% if ep.startswith('tests.') %}is-active{% endif %}"
+               href="{{ url_for('tests.configure') }}">
+                <span>Создать тест</span>
+            </a>
+            <a class="sidebar__link {% if ep.startswith('review.') %}is-active{% endif %}"
+               href="{{ url_for('history.index') }}#drafts">
+                <span>Проверка</span>
+            </a>
+            <a class="sidebar__link {% if ep.startswith('exchange.') %}is-active{% endif %}"
+               href="{{ url_for('exchange.import_form') }}">
+                <span>Импортировать тест</span>
+            </a>
+            <a class="sidebar__link {% if ep.startswith('history.') or ep.startswith('results.') or ep.startswith('quiz.') %}is-active{% endif %}"
+               href="{{ url_for('history.index') }}">
+                <span>История</span>
+            </a>
+
+            {# Раздел «Другое»: свёрнут по умолчанию; при открытой странице оценки — раскрыт #}
+            <details class="sidebar__rag {% if ep.startswith('evaluation.') %}sidebar__rag--active-branch{% endif %}"
+                     {% if ep.startswith('evaluation.') %}open{% endif %}>
+                <summary class="sidebar__rag-summary">
+                    <span class="sidebar__rag-chevron" aria-hidden="true"></span>
+                    <span>Другое</span>
+                </summary>
+                <div class="sidebar__rag-body">
+                    <a class="sidebar__link sidebar__link--nested {% if ep.startswith('evaluation.') %}is-active{% endif %}"
+                       href="{{ url_for('evaluation.index') }}">
+                        <span>Оценка качества RAG</span>
+                    </a>
+                </div>
+            </details>
+        </nav>
+        <div class="sidebar__footer">
+            <span class="sidebar__hint">НИР · ВШКТиИС · СПбПУ · 2026</span>
+        </div>
+    </aside>
+
+    <main class="content">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-list">
+                    {% for category, message in messages %}
+                        <div class="flash flash--{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <div class="content__inner">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

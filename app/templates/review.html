@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+
+{% block title %}Проверка теста — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Проверка теста №{{ session.id }}</h1>
+    <p class="hero__lead">
+        {% if session.is_draft %}
+            Прочтите каждый вопрос. Если что-то нужно поправить, нажмите
+            «Перегенерировать» и при необходимости впишите замечание
+            (например, «укажи даты», «формулировка двусмысленна»).
+            Когда тест будет готов — нажмите «Утвердить и экспортировать».
+        {% elif session.status == 'approved' %}
+            Тест утверждён: его можно <strong>начать сразу из «Истории»</strong>,
+            скачать Excel или выбрать копию во вкладке «Импортировать тест» → «Из списка».
+        {% else %}
+            Этот тест уже находится в работе или завершён, изменения
+            недоступны.
+        {% endif %}
+    </p>
+</section>
+
+<section class="card">
+    <ul class="stats">
+        <li><span>Статус</span><strong>{{ session.status_label }}</strong></li>
+        <li><span>Тема</span><strong>{{ session.topic_display }}</strong></li>
+        <li><span>Вопросов</span><strong>{{ questions|length }}</strong></li>
+        <li><span>Вариантов</span><strong>{{ session.options_per_question }}</strong></li>
+        <li><span>LLM</span><strong>{{ session.llm_model or 'по умолчанию' }}</strong></li>
+        <li><span>Уровень</span><strong>{{ session.difficulty_label }}</strong></li>
+    </ul>
+
+    <div class="review-actions">
+        {% if session.is_draft %}
+            <form action="{{ url_for('review.approve', session_id=session.id) }}" method="post">
+                <button class="btn btn--primary" type="submit">
+                    Утвердить тест
+                </button>
+            </form>
+        {% elif session.status == 'approved' %}
+            <a class="btn btn--primary"
+               href="{{ url_for('exchange.export_xlsx', session_id=session.id) }}">
+                Скачать Excel
+            </a>
+            <form action="{{ url_for('review.reopen', session_id=session.id) }}" method="post">
+                <button class="btn btn--ghost" type="submit">Вернуть в черновик</button>
+            </form>
+        {% endif %}
+        <form action="{{ url_for('review.delete_session', session_id=session.id) }}" method="post"
+              onsubmit="return confirm('Удалить тест целиком?');">
+            <button class="btn btn--danger btn--small" type="submit">Удалить тест</button>
+        </form>
+    </div>
+</section>
+
+<section class="card">
+    <h2>Вопросы</h2>
+    {% if not questions %}
+        <p class="muted">В тесте нет вопросов. Удалите его и сгенерируйте заново.</p>
+    {% endif %}
+    <ul class="review-list" data-session-id="{{ session.id }}"
+        data-can-edit="{{ '1' if session.is_draft else '0' }}">
+        {% for q in questions %}
+            <li class="review-item" data-question-id="{{ q.id }}">
+                <header class="review-item__head">
+                    <span class="review-item__num">№{{ q.position }}</span>
+                    {% if q.difficulty %}
+                        <span class="diff-pill diff-pill--{{ q.difficulty }}">
+                            {{ q.difficulty_label }}
+                        </span>
+                    {% endif %}
+                    {% if q.regenerated_count %}
+                        <span class="tag tag--ghost">перегенераций: {{ q.regenerated_count }}</span>
+                    {% endif %}
+                </header>
+                <p class="review-item__question">{{ q.question_text }}</p>
+                <ol class="review-item__options">
+                    {% for opt in q.options %}
+                        <li class="{% if opt == q.correct_answer %}is-correct{% endif %}">
+                            {{ opt }}
+                            {% if opt == q.correct_answer %}
+                                <span class="tag tag--success">верный</span>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ol>
+                <p class="review-item__source muted">
+                    Источник: <strong>{{ q.source_file or '—' }}</strong>
+                    {% if q.source_page %}, стр. {{ q.source_page }}{% endif %}
+                    {% if q.source_quote %}
+                        <br><em>«{{ q.source_quote }}»</em>
+                    {% endif %}
+                </p>
+                {% if q.review_note %}
+                    <p class="review-item__note">
+                        <span class="muted">Замечание методиста:</span>
+                        {{ q.review_note }}
+                    </p>
+                {% endif %}
+
+                {% if session.is_draft %}
+                    {# Нельзя вкладывать <form> в <form>: браузер ломает DOM и перемешивает кнопки. #}
+                    <div class="review-item__regen" data-regen-form>
+                        <textarea name="note" rows="2" placeholder="Замечание (необязательно): «укажи даты», «убери двусмысленность», …"></textarea>
+                        <div class="review-item__regen-actions">
+                            <button class="btn btn--primary btn--small" type="button" data-regen-submit>
+                                Перегенерировать
+                            </button>
+                            <form action="{{ url_for('review.delete_question', session_id=session.id, question_id=q.id) }}"
+                                  method="post" class="review-item__delete-form">
+                                <button class="btn btn--ghost btn--small" type="submit"
+                                        onclick="return confirm('Удалить вопрос?');">
+                                    Удалить
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/review.js') }}"></script>
+{% endblock %}

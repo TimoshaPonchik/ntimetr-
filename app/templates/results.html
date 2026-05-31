@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block title %}Результаты теста — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Результаты</h1>
+    <p class="hero__lead">
+        Тема: <strong>{{ session.topic_display }}</strong>
+        {% if session.difficulty_filter %}
+            · Уровень: <span class="diff-pill diff-pill--{{ session.difficulty_filter }}">{{ session.difficulty_label }}</span>
+        {% endif %}
+    </p>
+</section>
+
+<section class="card score-card">
+    <div class="score-card__main">
+        <div class="score-circle" style="--p: {{ score | round(1) }}">
+            <span>{{ score | round(1) }}%</span>
+        </div>
+        <ul class="score-stats">
+            <li><span>Правильных</span><strong>{{ correct }}</strong></li>
+            <li><span>Неправильных</span><strong>{{ incorrect }}</strong></li>
+            <li><span>Без ответа</span><strong>{{ skipped }}</strong></li>
+            <li><span>Всего вопросов</span><strong>{{ total }}</strong></li>
+        </ul>
+    </div>
+    <div class="score-card__meta">
+        <p><span class="muted">Сгенерировано за:</span> {{ '%.1f' % session.generation_seconds }} с</p>
+        <p><span class="muted">Использовано попыток LLM:</span> {{ session.retries_used }}</p>
+        <p><span class="muted">Отклонено вопросов при валидации:</span> {{ session.rejected_count }}</p>
+        {% if session.llm_model %}
+            <p><span class="muted">LLM:</span> <code>{{ session.llm_model }}</code></p>
+        {% endif %}
+        {% if session.embedding_model %}
+            <p><span class="muted">Эмбеддинги:</span> <code>{{ session.embedding_model }}</code></p>
+        {% endif %}
+        {% if session.time_limit_seconds %}
+            <p><span class="muted">Лимит времени:</span> {{ (session.time_limit_seconds // 60) }} мин</p>
+        {% endif %}
+        {% if session.flagged_count %}
+            <p><span class="muted">Помечено фактологических ошибок:</span> <strong>{{ session.flagged_count }}</strong></p>
+        {% endif %}
+    </div>
+</section>
+
+<section class="card">
+    <h2>Разбор вопросов</h2>
+    <ol class="review">
+        {% for q in session.questions %}
+            {% set is_correct = q.is_answered_correctly %}
+            <li class="review__item review__item--{{ 'correct' if is_correct else ('skipped' if q.user_answer is none else 'wrong') }} {% if q.flagged_inaccurate %}review__item--flagged{% endif %}"
+                data-question-id="{{ q.id }}">
+                <div class="review__head">
+                    <h3>{{ loop.index }}. {{ q.question_text }}</h3>
+                    <div class="review__meta">
+                        {% if q.difficulty %}
+                            <span class="diff-pill diff-pill--{{ q.difficulty }}">{{ q.difficulty_label }}</span>
+                        {% else %}
+                            <span class="diff-pill">без уровня</span>
+                        {% endif %}
+                        {% if q.flagged_inaccurate %}
+                            <span class="badge badge--flag">Помечено как недостоверное</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <ul class="review__options">
+                    {% for option in q.options %}
+                        {% set classes = [] %}
+                        {% if option == q.correct_answer %}{% set _ = classes.append('is-correct') %}{% endif %}
+                        {% if option == q.user_answer and option != q.correct_answer %}{% set _ = classes.append('is-wrong') %}{% endif %}
+                        {% if option == q.user_answer %}{% set _ = classes.append('is-chosen') %}{% endif %}
+                        <li class="{{ classes | join(' ') }}">{{ option }}</li>
+                    {% endfor %}
+                </ul>
+                <p class="review__verdict">
+                    {% if is_correct %}
+                        <span class="badge badge--ok">Верно</span>
+                    {% elif q.user_answer is none %}
+                        <span class="badge badge--muted">Без ответа</span>
+                    {% else %}
+                        <span class="badge badge--err">Неверно</span>
+                        <span class="muted">Правильный ответ: <strong>{{ q.correct_answer }}</strong></span>
+                    {% endif %}
+                </p>
+                {% if q.source_quote or q.source_file %}
+                    <blockquote class="source">
+                        {% if q.source_quote %}<p>«{{ q.source_quote }}»</p>{% endif %}
+                        {% if q.source_file %}
+                            <footer>
+                                — {{ q.source_file }}{% if q.source_page %}, стр. {{ q.source_page }}{% endif %}
+                            </footer>
+                        {% endif %}
+                    </blockquote>
+                {% endif %}
+                <div class="review__actions">
+                    <button type="button"
+                            class="btn btn--small btn--danger flag-btn {% if q.flagged_inaccurate %}is-active{% endif %}"
+                            data-flag-url="{{ url_for('results.flag_question', session_id=session.id, question_id=q.id) }}"
+                            data-flagged="{{ '1' if q.flagged_inaccurate else '0' }}">
+                        {% if q.flagged_inaccurate %}
+                            Снять отметку «недостоверно»
+                        {% else %}
+                            Фактологическая ошибка
+                        {% endif %}
+                    </button>
+                    <span class="review__flag-msg" hidden></span>
+                </div>
+            </li>
+        {% endfor %}
+    </ol>
+</section>
+
+<section class="card actions-row">
+    <a class="btn btn--primary" href="{{ url_for('tests.configure') }}">Создать ещё один тест</a>
+    <a class="btn btn--ghost" href="{{ url_for('history.index') }}">К истории тестов</a>
+    <a class="btn btn--ghost" href="{{ url_for('documents.index') }}">К документам</a>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/results.js') }}"></script>
+{% endblock %}

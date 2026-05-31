@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Импортировать тест — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Импортировать тест из Excel</h1>
+    <p class="hero__lead">
+        Загрузите xlsx с компьютера или выберите уже сохранённую копию из каталога на сервере —
+        после утверждения методистом туда попадают все тесты (рядом лежит файл метаданных для справки).
+        Импорт создаёт <strong>новую</strong> утверждённую сессию (удобно для офлайна и повторных попыток);
+        ту же утверждённую сессию можно также начать напрямую из «Истории».
+    </p>
+</section>
+
+<section class="card exchange-import-tabs">
+    <details open>
+        <summary><strong>С компьютера — загрузка файла</strong></summary>
+        <div style="margin-top: 1rem;">
+            <form action="{{ url_for('exchange.import_xlsx') }}" method="post"
+                  enctype="multipart/form-data" class="upload-form">
+                <label class="filepicker">
+                    <input id="xlsx-input" type="file" name="xlsx" accept=".xlsx,.XLSX" required>
+                    <span class="filepicker__label">Выберите .xlsx</span>
+                    <span class="filepicker__hint" id="xlsx-hint">
+                        После выбора файла здесь отобразится имя и размер.
+                    </span>
+                </label>
+                <button class="btn btn--primary" type="submit">Импортировать и начать тест</button>
+            </form>
+        </div>
+    </details>
+
+    <details style="margin-top: 1rem;" {% if library_entries %}open{% endif %}>
+        <summary><strong>Из списка — файлы из библиотеки сервера</strong></summary>
+        <p class="muted" style="margin-top: 1rem;">
+            Папка: <code style="font-size: 0.82rem;">{{ library_path_display or '—' }}</code>
+            <br>Переменная окружения для переназначения:
+            <code style="font-size: 0.82rem;">TEST_LIBRARY_DIR</code>.
+        </p>
+
+        {% if library_entries %}
+            <table class="table" style="margin-top: 0.75rem;">
+                <thead>
+                    <tr>
+                        <th>Файл</th>
+                        <th>Изменён (UTC)</th>
+                        <th>Тема / описание</th>
+                        <th>Вопросов</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in library_entries %}
+                        <tr>
+                            <td><code style="font-size: 0.82rem;">{{ row.filename }}</code></td>
+                            <td>{{ row.mtime_iso }}</td>
+                            <td>{{ row.topic | truncate(80) if row.topic else '—' }}</td>
+                            <td>{{ row.question_count if row.question_count is not none else '—' }}</td>
+                            <td>
+                                <form action="{{ url_for('exchange.import_from_library') }}" method="post" style="display:inline;">
+                                    <input type="hidden" name="filename" value="{{ row.filename }}">
+                                    <button class="btn btn--primary btn--small" type="submit">Импорт и старт</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="muted" style="margin-top: 0.75rem;">
+                Пока нет ни одного .xlsx в каталоге. После «Утвердить тест» копия появится здесь автоматически.
+            </p>
+        {% endif %}
+    </details>
+</section>
+
+<section class="card">
+    <h2>Ожидаемый формат</h2>
+    <p class="muted">
+        Первая строка — заголовок. Колонки (порядок строго такой):
+    </p>
+    <ol>
+        <li><code>№</code> — номер вопроса.</li>
+        <li><code>Заголовок вопроса</code>.</li>
+        <li><code>Вариант 1</code>, <code>Вариант 2</code>, …, <code>Вариант N</code>.</li>
+        <li><code>Правильный ответ</code> — точная копия одного из вариантов.</li>
+        <li><code>Пояснение (источник)</code> — откуда взят факт (имя файла / страница / цитата).</li>
+        <li><code>Верный вариант</code> — резервная ссылка вида <code>Вариант 2</code>; парсер берёт её, если «Правильный ответ» пустой.</li>
+    </ol>
+    <p class="muted">
+        Опциональный лист <code>__meta__</code> со служебными полями (тема, число
+        вариантов, лимит времени, имя LLM) сохраняется при экспорте и
+        автоматически считывается при импорте — но и без него тест будет
+        импортирован.
+    </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/exchange_import.js') }}"></script>
+{% endblock %}

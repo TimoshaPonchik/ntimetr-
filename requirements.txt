@@ -1,0 +1,38 @@
+# Совместимо с Python 3.11 – 3.13.
+# Полностью локальный офлайн-стек: ONNX-эмбеддинги + Ollama.
+
+# Web
+flask>=3.0,<4.0
+flask-sqlalchemy>=3.1,<4.0
+python-dotenv>=1.0,<2.0
+
+# Эмбеддинги (без torch / sentence-transformers)
+onnxruntime>=1.18,<2.0
+tokenizers>=0.20,<1.0
+numpy>=1.26,<3.0
+
+# Векторное хранилище
+chromadb>=0.5.10,<0.7
+
+# Чанкинг
+langchain-text-splitters>=0.2,<0.4
+
+# Загрузчики документов
+pypdf>=4.3,<6.0
+python-docx>=1.1,<2.0
+
+# HTTP-клиент для Ollama
+requests>=2.31,<3.0
+
+# Прочее
+pydantic>=2.8,<3.0
+
+# Excel-обмен тестами (экспорт после ревью + импорт для прохождения)
+openpyxl>=3.1,<4.0
+
+# OCR (опционально, для PDF без текстового слоя). Раскомментируйте после
+# установки бинарей Tesseract OCR и Poppler. Подробности — в README.
+# pytesseract>=0.3.10,<0.4
+# pdf2image>=1.17,<2.0
+# pillow>=10.0,<12.0
+

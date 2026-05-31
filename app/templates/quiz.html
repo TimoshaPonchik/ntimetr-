@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Вопрос {{ position }} из {{ total }} — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="quiz-header">
+    <div class="quiz-header__progress">
+        <div class="progress__bar">
+            <div class="progress__fill" style="width: {{ (position / total * 100) | round(1) }}%"></div>
+        </div>
+        <span class="quiz-header__count">
+            Вопрос {{ position }} из {{ total }}
+            {% if question.difficulty %}
+                · <span class="diff-pill diff-pill--{{ question.difficulty }}">{{ question.difficulty_label }}</span>
+            {% endif %}
+        </span>
+    </div>
+    <div class="quiz-header__timer"
+         id="quiz-timer"
+         data-started="{{ (session.created_at.isoformat() + 'Z') if session.created_at }}"
+         data-limit="{{ session.time_limit_seconds or 0 }}"
+         data-finish-url="{{ url_for('quiz.finish', session_id=session.id) }}">
+        00:00
+    </div>
+</section>
+
+<section class="card">
+    <h2 class="quiz-question">{{ question.question_text }}</h2>
+
+    <form id="quiz-form" action="{{ url_for('quiz.answer', session_id=session.id, position=position) }}" method="post"
+          class="quiz-options">
+        {% for option in question.options %}
+            <label class="option">
+                <input type="radio" name="answer" value="{{ option }}"
+                       {% if question.user_answer == option %}checked{% endif %}>
+                <span class="option__text">{{ option }}</span>
+            </label>
+        {% endfor %}
+
+        <div class="quiz-actions">
+            {% if position > 1 %}
+                <a class="btn btn--ghost"
+                   href="{{ url_for('quiz.show', session_id=session.id, position=position-1) }}">← Назад</a>
+            {% endif %}
+            <button class="btn btn--primary" type="submit">
+                {% if position == total %}Завершить тест{% else %}Дальше →{% endif %}
+            </button>
+        </div>
+    </form>
+
+    <form id="auto-finish-form" action="{{ url_for('quiz.finish', session_id=session.id) }}" method="post" class="hidden"></form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/quiz.js') }}"></script>
+{% endblock %}

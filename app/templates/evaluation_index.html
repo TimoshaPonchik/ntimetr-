@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Оценка RAG — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Оценка качества RAG-системы</h1>
+    <p class="hero__lead">
+        Запускает «синтетический бенчмарк»: LLM придумывает вопросы
+        по случайным фрагментам корпуса, затем мы измеряем, насколько
+        качественно retriever находит источник, а генератор — отвечает
+        по нему. Подробности и формулы — в README → «Оценка качества».
+    </p>
+</section>
+
+<section class="card">
+    <h2>Запустить новую оценку</h2>
+    <ul class="stats">
+        <li><span>Активная LLM</span><strong>{{ llm_model or '—' }}</strong></li>
+        <li><span>Активные эмбеддинги</span><strong>{{ embedding_label }}</strong></li>
+        <li><span>Чанков в индексе</span><strong>{{ store_count }}</strong></li>
+    </ul>
+    <form action="{{ url_for('evaluation.run') }}" method="post" class="upload-form" style="margin-top:1rem">
+        <label class="field">
+            <span class="field__label">Сколько QA-пар сгенерировать</span>
+            <input type="number" name="n_qa_pairs" value="10" min="1" max="100">
+            <span class="field__hint">Чем больше — тем точнее метрики, но дольше.</span>
+        </label>
+        <label class="field">
+            <span class="field__label">Глубина top-k</span>
+            <input type="number" name="top_k" value="5" min="1" max="20">
+            <span class="field__hint">Recall@k, Precision@k, MRR, nDCG@k считаются по этому числу.</span>
+        </label>
+        <label class="field">
+            <span class="field__label">Сколько примеров отдать судье (RAGAS)</span>
+            <input type="number" name="ragas_subset" value="5" min="0" max="50">
+            <span class="field__hint">
+                LLM-as-judge дорогой по времени: каждый пример = 3 запроса к LLM.
+                Поставьте 0, чтобы вычислить только IR-метрики.
+            </span>
+        </label>
+        <label class="field">
+            <span class="field__label">Дополнительные метрики (дипломный блок, LLM)</span>
+            <input type="number" name="extended_subset" value="8" min="0" max="50">
+            <span class="field__hint">
+                Сколько первых QA-пар оценить контекстом Блума, псевдо-IRT, дистракторами,
+                entailment и т. д. По умолчанию не больше числа QA; 0 — только счётчики
+                формата JSON из генератора (без тяжёлых судей).
+            </span>
+        </label>
+        <button class="btn btn--primary" type="submit">Запустить оценку</button>
+    </form>
+</section>
+
+{% if jobs %}
+<section class="card">
+    <h2>История запусков</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Когда</th>
+                <th>Статус</th>
+                <th>Параметры</th>
+                <th>Прогресс</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for j in jobs %}
+                <tr>
+                    <td>{{ j.started_at | datetimeformat }}</td>
+                    <td>
+                        {% if j.error %}<span class="tag tag--ghost">ошибка</span>
+                        {% elif j.done %}<span class="tag tag--success">готово</span>
+                        {% else %}<span class="tag">{{ j.status }}</span>{% endif %}
+                    </td>
+                    <td>
+                        QA: {{ j.config.n_qa_pairs }} · k={{ j.config.top_k }} ·
+                        RAGAS: {{ j.config.ragas_subset }}
+                        {% if 'extended_subset' in j.config %}
+                        · ext: {{ j.config.extended_subset }}
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="llm-job__bar">
+                            <div class="llm-job__fill" style="width: {{ (j.ratio * 100) | round(0, 'floor') }}%"></div>
+                        </div>
+                    </td>
+                    <td>
+                        <a class="btn btn--ghost btn--small" href="{{ url_for('evaluation.show', job_id=j.job_id) }}">
+                            Открыть
+                        </a>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+{% endif %}
+{% endblock %}

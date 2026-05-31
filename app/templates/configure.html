@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+
+{% block title %}Создать тест — {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Создание теста</h1>
+    <p class="hero__lead">
+        Сформулируйте тему (или оставьте поле пустым — тогда вопросы будут по
+        всему загруженному корпусу), выберите количество вопросов, число вариантов
+        ответа, время и желаемый уровень сложности.
+    </p>
+</section>
+
+<section class="card">
+    {% if documents_count == 0 %}
+        <div class="flash flash--error">
+            В базе нет документов. <a href="{{ url_for('documents.index') }}">Загрузите хотя бы один файл</a>.
+        </div>
+    {% endif %}
+    {% if not embedding_ready %}
+        <div class="flash flash--error">
+            Не найдена ONNX-модель эмбеддингов. Положите файлы модели в папку,
+            указанную в <code>EMBEDDING_MODEL_PATH</code>, и перезапустите сервер.
+        </div>
+    {% endif %}
+    {% if not llm_ready %}
+        <div class="flash flash--error">
+            Сервер Ollama по адресу <code>{{ ollama_host }}</code> недоступен или
+            модель <code>{{ ollama_default_model }}</code> не загружена.
+            Запустите Ollama и проверьте <code>ollama list</code>.
+        </div>
+    {% endif %}
+
+    <form action="{{ url_for('tests.generate') }}" method="post" class="quiz-form" id="generate-form">
+        <label class="field">
+            <span class="field__label">Тема теста (необязательно)</span>
+            <input
+                type="text"
+                name="topic"
+                maxlength="500"
+                placeholder="Оставьте пустым для общей проверки по всему материалу"
+                value="{{ request.form.topic or '' }}"
+            >
+            <span class="field__hint">
+                Если тема не указана, система случайным образом выберет фрагменты
+                из всего корпуса (с учётом фильтра сложности).
+            </span>
+        </label>
+
+        <div class="field-grid">
+            <label class="field">
+                <span class="field__label">Количество вопросов: <output id="count-value">10</output></span>
+                <input
+                    type="range"
+                    id="count-range"
+                    name="count"
+                    min="{{ q_min }}"
+                    max="{{ q_max }}"
+                    step="1"
+                    value="10"
+                    oninput="document.getElementById('count-value').value = this.value"
+                >
+                <div class="range-meta">
+                    <span>{{ q_min }}</span><span>{{ q_max }}</span>
+                </div>
+            </label>
+
+            <label class="field">
+                <span class="field__label">Вариантов ответа: <output id="opts-value">{{ options_default }}</output></span>
+                <input
+                    type="range"
+                    id="opts-range"
+                    name="options_per_question"
+                    min="{{ options_min }}"
+                    max="{{ options_max }}"
+                    step="1"
+                    value="{{ options_default }}"
+                    oninput="document.getElementById('opts-value').value = this.value"
+                >
+                <div class="range-meta">
+                    <span>{{ options_min }}</span><span>{{ options_max }}</span>
+                </div>
+            </label>
+        </div>
+
+        <div class="field-grid">
+            <label class="field">
+                <span class="field__label">Время на тест</span>
+                <select name="time_limit_seconds">
+                    {% for seconds, label in time_limits %}
+                        <option value="{{ seconds }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <span class="field__hint">При истечении времени тест завершится автоматически.</span>
+            </label>
+
+            <label class="field">
+                <span class="field__label">Уровень сложности</span>
+                <select name="difficulty_filter">
+                    <option value="">— Любая —</option>
+                    {% for key in difficulty_choices %}
+                        <option value="{{ key }}">{{ difficulty_labels[key] }}</option>
+                    {% endfor %}
+                </select>
+                <span class="field__hint">
+                    Если выбран уровень — вопросы строятся только из чанков
+                    соответствующих документов. Иначе — из всех.
+                </span>
+            </label>
+        </div>
+
+        <label class="field">
+            <span class="field__label">Языковая модель (LLM)</span>
+            <select name="llm_model" id="llm-model">
+                {% for m in ollama_models %}
+                    <option value="{{ m }}" {% if m == ollama_default_model %}selected{% endif %}>
+                        {{ m }}{% if m == ollama_default_model %} (по умолчанию){% endif %}
+                    </option>
+                {% endfor %}
+            </select>
+            <span class="field__hint">
+                Список загружается из <code>ollama list</code>. Чтобы добавить новую
+                модель (например, <code>gigachat</code>), импортируйте её через
+                <code>ollama create &lt;name&gt; -f &lt;file&gt;.modelfile</code>.
+            </span>
+        </label>
+
+        <details class="field">
+            <summary><strong>Модель эмбеддингов</strong> ({{ active_embedding }})</summary>
+            <p class="muted" style="margin-top: 0.5rem;">
+                Активный профиль: <code>{{ active_embedding }}</code>. Переключение
+                требует переиндексирования корпуса и делается через переменную
+                окружения <code>EMBEDDING_PROFILE</code> в файле <code>.env</code>.
+            </p>
+            <ul class="stats">
+                {% for p in embedding_profiles %}
+                    <li>
+                        <span>{{ p.label }}{% if p.active %} · активна{% endif %}</span>
+                        <strong>
+                            {% if p.available %}
+                                <span class="diff-pill diff-pill--Beginner">доступна</span>
+                            {% else %}
+                                <span class="diff-pill">не найдена</span>
+                            {% endif %}
+                        </strong>
+                    </li>
+                {% endfor %}
+            </ul>
+        </details>
+
+        <button class="btn btn--primary" type="submit"
+                {% if documents_count == 0 or not llm_ready or not embedding_ready %}disabled{% endif %}>
+            Сгенерировать тест
+        </button>
+    </form>
+
+    <div id="generating-overlay" class="overlay hidden" aria-hidden="true">
+        <div class="overlay__panel">
+            <div class="spinner"></div>
+            <h3>Генерируем тест</h3>
+            <p class="overlay__stage" id="generating-stage">Поиск релевантных фрагментов...</p>
+            <div class="overlay__progress"><div id="generating-bar"></div></div>
+            <p><span class="overlay__pct" id="generating-pct">0%</span></p>
+            <p class="overlay__eta" id="generating-eta">Оцениваем оставшееся время...</p>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/configure.js') }}"></script>
+{% endblock %}
